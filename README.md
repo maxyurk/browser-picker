@@ -131,6 +131,8 @@ Browser detection uses macOS's registered HTTP/HTTPS handlers and HTML-viewing m
 
 Chromium profile roots come from each app's `CrProductDirName` metadata, following [Chromium's documented profile locations](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/user_data_dir.md). This supports compatible Chrome channels, Chromium, and other Chromium browsers that expose that metadata. Profile names and directories are read from that browser's `Local State`; bookmarks, cookies, passwords, and browsing history are never read. Profile and incognito switches are delivered even when the browser is already running. Custom user-data directories launched with command-line overrides are not automatically discovered.
 
+For an already running Chromium browser, profile and private-window links use its executable directly, avoiding an extra macOS launch cycle. Cold launches and background requests use the native macOS app-opening API. Choosing plain **Google Chrome** uses its normal URL handler and leaves profile selection to Chrome; choose a named profile when the account matters. No browser extension or Automation permission is needed.
+
 An unavailable browser or profile falls back to the picker. Rules can still target browsers hidden from the picker. The number keys open the first nine destinations; arrows and scrolling reach the entire list.
 
 ## Privacy and link handling
@@ -172,7 +174,7 @@ To reproduce the screenshots with neutral fixture data:
 
 This renders the real app views into `docs/assets/` and never reads your Browser Picker settings or Chrome profile metadata. It briefly shows native windows and requires Safari, Chrome, and Orion installed for their icons. [CONTRIBUTING.md](CONTRIBUTING.md) describes the source layout and useful checks.
 
-See [TESTING.md](TESTING.md) for the verification record, measured performance, and platform coverage. The current automated suite includes **116 core tests** and **115 headless browser-callback checks**; previous releases also passed **219 native smoke assertions**. Routing with 50 rules measured a median **13 µs** on the tested Apple Silicon Mac; browser startup and page loading are separate.
+See [TESTING.md](TESTING.md) for the verification record, measured performance, and platform coverage. The current automated suite includes **116 core tests** and **338 headless browser-launcher checks**; previous releases also passed **219 native smoke assertions**. Routing with 50 rules measured a median **13 µs** on the tested Apple Silicon Mac; browser startup and page loading are separate.
 
 App versions come from stable Git tags such as `v1.0.1`. The [release workflow](.github/workflows/release.yml) can automatically bump patch, minor, or major, build a universal app, create the tag, and publish the downloads. See [RELEASING.md](RELEASING.md) for the release controls and versioning rules.
 

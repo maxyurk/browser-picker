@@ -4,7 +4,7 @@ cd "${0:A:h:h}"
 configuration="${1:-release}"
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/clang-cache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$PWD/.build/module-cache"
-swift build -c "$configuration" --disable-sandbox --cache-path .build/cache --config-path .build/config --security-path .build/security
+swift build -c "$configuration" --build-system native --disable-sandbox --cache-path .build/cache --config-path .build/config --security-path .build/security
 app="$PWD/build/Browser Picker.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 framework_dir="$PWD/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64"

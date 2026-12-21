@@ -50,11 +50,11 @@ A universal macOS app for Apple Silicon and Intel, requiring macOS 14 or later.
 
 Download **Browser-Picker.dmg**, open it, and drag **Browser Picker.app** to **Applications**. Quit an existing copy before replacing it. Open the app and choose **Make default…** in General settings.
 
-Website rules now support leading wildcards such as **`*.github.io`**. They match subdomains at any depth while excluding the bare hostname. The rule editor shows the syntax and keeps the subdomain option enabled for wildcard rules. Existing hostname rules, path/source conditions, and rule ordering retain their behavior.
+Faster Chrome profile and private-window handoffs: when the selected browser is already running, Browser Picker calls its executable directly instead of forcing an extra macOS app launch. Profile selection and private mode are preserved. Cold launches and background requests use the native macOS app-opening API, without launching the `open` command. A browser that quits during handoff is handled without waiting for it to close again; failures and timeouts return control to the picker.
 
-Local files can now share one browser choice: open a file and choose **Always use this browser for local files**, or use **Command-number / Command-click**. The rule covers all file types and folders. You can also choose **Match: Local files** in the rule editor, with optional path or source-app conditions. Website rules stay separate, and choices are saved only after a successful browser launch.
+Plain browser choices retain the normal URL handler. Choosing plain **Google Chrome** leaves profile selection to Chrome; named profiles keep links in the account you selected. No browser extension or Automation permission is required.
 
-The app supports generic browsers, compatible Chromium profiles, website rules, and local files of any type. Routing stays on your Mac. Existing settings migrate to schema 3 on the next save; older app versions cannot read the new schema.
+The app supports generic browsers, compatible Chromium profiles, wildcard website rules such as `*.github.io`, and local files of any type. Routing stays on your Mac. Existing settings and rules are preserved, with no settings-schema change in this release.
 
 Automatic updates are now built in: verified updates are checked weekly from GitHub, downloaded in the background, and installed when you quit. Check manually or change update preferences in Settings → Updates. Failed checks stay quiet and retry on the normal schedule. No telemetry or link data is sent.
 
@@ -62,7 +62,7 @@ If you have version 1.0.1 or earlier, download this release once to enable futur
 
 This build is not Apple-notarized. After checking the source and release, try opening it from Applications and dismiss the first-launch warning. Choose **System Settings → Privacy & Security → Open Anyway** for Browser Picker, then confirm **Open**. No Terminal command, system-wide security change, or Xcode installation is required. Future in-app updates are verified with this project's separate update-signing key.
 
-The ZIP is an alternative to the disk image. SHA256SUMS.txt verifies the downloads; BuildInfo.json records the tag, source commit, and architectures. Builds and core tests run on GitHub's Apple Silicon and Intel macOS runners.
+The ZIP is an alternative to the disk image. SHA256SUMS.txt verifies the downloads; BuildInfo.json records the tag, source commit, and architectures. Builds, 116 core tests, and 338 headless launcher checks run on GitHub's Apple Silicon and Intel macOS runners. Desktop UI and real-browser tests were skipped at the maintainer's request; no end-to-end opening-time improvement is claimed from the headless timings.
 NOTES
     gh release create "$BROWSER_PICKER_RELEASE_TAG" --verify-tag --target "$RELEASE_COMMIT" \
         --title "Browser Picker $RELEASE_VERSION" --draft --notes-file build/release-notes.md

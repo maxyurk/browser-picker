@@ -65,12 +65,18 @@ typealias BrowserOpenCompletion = @Sendable (NSRunningApplication?, Error?) -> V
 
 @MainActor
 protocol BrowserWorkspaceOpening {
+    func isRunningApplication(at appURL: URL, bundleID: String) -> Bool
     func open(_ urls: [URL], withApplicationAt appURL: URL, configuration: NSWorkspace.OpenConfiguration, completionHandler: @escaping BrowserOpenCompletion)
     func openApplication(at appURL: URL, configuration: NSWorkspace.OpenConfiguration, completionHandler: @escaping BrowserOpenCompletion)
 }
 
 @MainActor
 private struct SystemBrowserWorkspace: BrowserWorkspaceOpening {
+    func isRunningApplication(at appURL: URL, bundleID: String) -> Bool {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).contains {
+            !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath() == appURL.resolvingSymlinksInPath()
+        }
+    }
     func open(_ urls: [URL], withApplicationAt appURL: URL, configuration: NSWorkspace.OpenConfiguration, completionHandler: @escaping BrowserOpenCompletion) {
         NSWorkspace.shared.open(urls, withApplicationAt: appURL, configuration: configuration, completionHandler: completionHandler)
     }
@@ -82,39 +88,49 @@ private struct SystemBrowserWorkspace: BrowserWorkspaceOpening {
 @MainActor
 final class BrowserLauncher {
     private let workspace: any BrowserWorkspaceOpening
-    init(workspace: (any BrowserWorkspaceOpening)? = nil) { self.workspace = workspace ?? SystemBrowserWorkspace() }
+    private let command: any BrowserCommandRunning
+    private let profileRoot: URL
+    init(workspace: (any BrowserWorkspaceOpening)? = nil, command: (any BrowserCommandRunning)? = nil, profileRoot: URL? = nil) {
+        self.workspace = workspace ?? SystemBrowserWorkspace()
+        self.command = command ?? SystemBrowserCommand()
+        self.profileRoot = profileRoot ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+    }
     var simulated = false
     var onSimulatedOpen: ((URL, Destination, Bool, Bool) -> Void)?
     func open(_ url: URL, in destination: Destination, privateWindow: Bool, background: Bool, completion: @escaping @MainActor (Error?) -> Void) {
         if simulated { onSimulatedOpen?(url, destination, privateWindow, background); completion(nil); return }
         let appURL = URL(fileURLWithPath: destination.appPath)
-        guard FileManager.default.fileExists(atPath: appURL.path), Bundle(url: appURL)?.bundleIdentifier == destination.bundleID else {
+        guard let bundle = BrowserCatalog.application(at: appURL), bundle.bundleIdentifier == destination.bundleID else {
             completion(NSError(domain: "BrowserPicker", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(destination.name) is no longer installed. Choose another browser."]))
             return
         }
         if privateWindow && !destination.supportsPrivate { completion(PickerError.invalidRule("This browser does not support private-window routing.")); return }
         if destination.profile != nil || privateWindow {
             do {
-                guard let subdirectory = BrowserSupport.chromiumDataSubdirectory(info: Bundle(url: appURL)?.infoDictionary ?? [:], bundleID: destination.bundleID) else {
+                guard let subdirectory = BrowserSupport.chromiumDataSubdirectory(info: bundle.infoDictionary ?? [:], bundleID: destination.bundleID) else {
                     throw PickerError.invalidRule("Profile and private-window routing are unavailable for this browser.")
                 }
                 if let profile = destination.profile {
-                    let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support").appendingPathComponent(subdirectory)
+                    let root = profileRoot.appendingPathComponent(subdirectory)
                     guard ChromeProfiles.validDirectory(profile), BrowserCatalog.directoryExists(root.appendingPathComponent(profile)) else { throw PickerError.invalidProfile }
                 }
                 let args = try ChromeProfiles.arguments(url: url, profile: destination.profile, privateWindow: privateWindow)
-                // `open -n` delivers Chromium flags even to an already running browser.
-                // The browser forwards them to its existing process; no shell involved.
-                let process = Process(); process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-                process.arguments = ["-n"] + (background ? ["-g"] : []) + ["-a", appURL.path, "--args"] + args
-                process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
-                process.terminationHandler = { @Sendable process in
-                    let code = process.terminationStatus
-                    Task { @MainActor in
-                        completion(code == 0 ? nil : NSError(domain: "BrowserPicker", code: Int(code), userInfo: [NSLocalizedDescriptionKey: "Could not launch \(destination.name). Choose another browser."]))
+                if !background, workspace.isRunningApplication(at: appURL, bundleID: destination.bundleID), let executable = bundle.executableURL {
+                    // Chromium forwards command-line requests to its existing process.
+                    // Avoid `open -n` and its extra Launch Services/Dock launch cycle.
+                    command.run(executable: executable, arguments: args, appURL: appURL, completion: completion)
+                } else {
+                    // Let macOS manage cold launches and background activation. A new
+                    // instance is necessary for arguments to reach a running browser.
+                    let configuration = NSWorkspace.OpenConfiguration()
+                    configuration.arguments = args
+                    configuration.activates = !background
+                    configuration.createsNewApplicationInstance = true
+                    configuration.allowsRunningApplicationSubstitution = false
+                    workspace.openApplication(at: appURL, configuration: configuration) { @Sendable _, error in
+                        Task { @MainActor in completion(error) }
                     }
                 }
-                try process.run()
             } catch { completion(error) }
         } else {
             let configuration = NSWorkspace.OpenConfiguration(); configuration.activates = !background
